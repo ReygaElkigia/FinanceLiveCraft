@@ -53,6 +53,29 @@
   var CODE_LABEL = {};
   CODES.forEach(function (c) { CODE_LABEL[c.code] = c.label; });
 
+  // Penggantian nama bergantung periode: "Mamah Salma" menjadi "ThriftShopee"
+  // mulai November 2026. Oktober 2026 & sebelumnya tetap "Mamah Salma".
+  var BRAND_CUTOFF_YEAR = 2026;
+  var BRAND_CUTOFF_MONTH = 10; // 0-based: 10 = November
+  // month: 0-11 untuk bulan tertentu; -1/null untuk tampilan "setahun penuh".
+  function brandEra(year, month) {
+    var y = parseInt(year, 10);
+    if (isNaN(y)) return "new";                      // periode tak diketahui -> nama baru
+    if (y < BRAND_CUTOFF_YEAR) return "old";
+    if (y > BRAND_CUTOFF_YEAR) return "new";
+    if (month == null || month < 0) return "mixed";  // tahun transisi, setahun penuh
+    return month >= BRAND_CUTOFF_MONTH ? "new" : "old";
+  }
+  function brandName(year, month) {
+    var era = brandEra(year, month);
+    if (era === "old") return "Mamah Salma";
+    if (era === "mixed") return "ThriftShopee (dulu Mamah Salma)";
+    return "ThriftShopee";
+  }
+  function brandLabel(label, year, month) {
+    return String(label).replace(/Mamah Salma/g, brandName(year, month));
+  }
+
   // Struktur Expense Log (mengikuti spreadsheet EXPENSE CALCULATION).
   // Setiap baris memakai kode dari menu Cash Flow; kode INC (income) tidak
   // termasuk karena bukan pengeluaran. Nilai diambil otomatis dari Cash Out.
@@ -417,15 +440,18 @@
 
   // ---- Populate dropdowns ----
   function populateCodes() {
+    // Dropdown dipakai untuk entri/filter "saat ini", jadi tampilkan nama terkini.
+    var now = new Date();
     CODES.forEach(function (c) {
+      var label = brandLabel(c.label, now.getFullYear(), now.getMonth());
       var o1 = document.createElement("option");
       o1.value = c.code;
-      o1.textContent = c.code + " — " + c.label;
+      o1.textContent = c.code + " — " + label;
       el.kode.appendChild(o1);
 
       var o2 = document.createElement("option");
       o2.value = c.code;
-      o2.textContent = c.code + " — " + c.label;
+      o2.textContent = c.code + " — " + label;
       el.filterKode.appendChild(o2);
     });
   }
@@ -830,7 +856,7 @@
       el.expenseEmpty.hidden = false;
     } else {
       el.expenseEmpty.hidden = true;
-      el.expenseWrap.innerHTML = buildExpenseTable(matrix, monthTotals);
+      el.expenseWrap.innerHTML = buildExpenseTable(matrix, monthTotals, year);
     }
 
     renderExpenseSummary(matrix, monthTotals, grandTotal);
@@ -860,7 +886,7 @@
         var rowTotal = vals.reduce(function (a, b) { return a + b; }, 0);
         html += row.excluded ? '<tr class="exp-excluded" title="Dicatat saja — tidak dihitung dalam total">' : "<tr>";
         html += '<td class="exp-cat"><span class="badge' + (row.excluded ? " badge-excluded" : "") + '">' + row.code + "</span> " +
-          escapeHtml(row.label) + (row.excluded ? ' <span class="exp-tag">tidak dihitung</span>' : "") + "</td>";
+          escapeHtml(brandLabel(row.label, opts.year, -1)) + (row.excluded ? ' <span class="exp-tag">tidak dihitung</span>' : "") + "</td>";
         for (var m = 0; m < 12; m++) {
           html += '<td class="col-num">' + cell(vals[m]) + "</td>";
         }
@@ -881,10 +907,11 @@
     return html;
   }
 
-  function buildExpenseTable(matrix, monthTotals) {
+  function buildExpenseTable(matrix, monthTotals, year) {
     return buildMatrixTable(EXPENSE_GROUPS, matrix, monthTotals, {
       catLabel: "Kategori Pengeluaran",
-      totalLabel: "TOTAL OPERATING EXPENSE"
+      totalLabel: "TOTAL OPERATING EXPENSE",
+      year: year
     });
   }
 
@@ -938,7 +965,7 @@
       group.rows.forEach(function (row) {
         var vals = matrix[row.code] || new Array(12).fill(0);
         var rowTotal = vals.reduce(function (a, b) { return a + b; }, 0);
-        lines.push(['"' + row.label + (row.excluded ? " (tidak dihitung)" : "") + '"', row.code].concat(vals).concat([rowTotal]).join(","));
+        lines.push(['"' + brandLabel(row.label, year, -1) + (row.excluded ? " (tidak dihitung)" : "") + '"', row.code].concat(vals).concat([rowTotal]).join(","));
       });
     });
     var grand = monthTotals.reduce(function (a, b) { return a + b; }, 0);
@@ -1416,7 +1443,8 @@
         catLabel: "Kategori Pendapatan",
         totalLabel: "TOTAL",
         tableClass: "sales-table",
-        grandClass: "sales-grand"
+        grandClass: "sales-grand",
+        year: year
       });
     }
 
@@ -1466,7 +1494,7 @@
       group.rows.forEach(function (row) {
         var vals = matrix[row.code] || new Array(12).fill(0);
         var rowTotal = vals.reduce(function (a, b) { return a + b; }, 0);
-        lines.push(['"' + row.label + (row.excluded ? " (tidak dihitung)" : "") + '"', row.code].concat(vals).concat([rowTotal]).join(","));
+        lines.push(['"' + brandLabel(row.label, year, -1) + (row.excluded ? " (tidak dihitung)" : "") + '"', row.code].concat(vals).concat([rowTotal]).join(","));
       });
     });
     var grand = monthTotals.reduce(function (a, b) { return a + b; }, 0);
@@ -1583,7 +1611,7 @@
     var fixedIn = SHEET_INCOME.map(function (r) { return r.code; });
     var fixedOut = SHEET_BEBAN.map(function (r) { return r.code; });
 
-    var income = SHEET_INCOME.map(function (r) { return { code: r.code, label: r.label, v: ps.inc[r.code] || 0 }; });
+    var income = SHEET_INCOME.map(function (r) { return { code: r.code, label: brandLabel(r.label, year, month), v: ps.inc[r.code] || 0 }; });
     SALES_GROUPS.forEach(function (g) {
       var nonOp = g.title.indexOf("Non-Sales") !== -1;
       g.rows.forEach(function (r) {
@@ -1592,7 +1620,7 @@
       });
     });
 
-    var beban = SHEET_BEBAN.map(function (r) { return { code: r.code, label: r.label, v: ps.out[r.code] || 0 }; });
+    var beban = SHEET_BEBAN.map(function (r) { return { code: r.code, label: brandLabel(r.label, year, month), v: ps.out[r.code] || 0 }; });
     var notes = [];
     EXPENSE_GROUPS.forEach(function (g) {
       g.rows.forEach(function (r) {
@@ -1872,10 +1900,11 @@
     var tot = sumArr(s.map(function (i) { return i.value; }));
     return s.length ? { name: s[0].short || s[0].label, pct: Math.round(s[0].value / tot * 100), n: s.length, tot: tot } : null;
   }
-  function codeItems(codes, valueOf) {
+  function codeItems(codes, valueOf, year) {
     return codes.map(function (code) {
-      return { label: truncate(code + " · " + (CODE_LABEL[code] || code), 22),
-        full: code + " · " + (CODE_LABEL[code] || code), short: code, value: valueOf(code) };
+      var name = brandLabel(CODE_LABEL[code] || code, year, -1);
+      return { label: truncate(code + " · " + name, 22),
+        full: code + " · " + name, short: code, value: valueOf(code) };
     });
   }
   function peakText(pk) { return pk.i >= 0 ? MONTHS_SHORT[pk.i] + " · " + formatRupiah(pk.v) : "-"; }
@@ -1984,7 +2013,7 @@
       series: [{ name: "Beban", colorVar: "--ser-2", values: monthly }],
       ariaLabel: "Total beban per bulan " + year, empty: "Belum ada beban."
     });
-    var items = codeItems(EXPENSE_CODES, function (code) { return sumArr(matrix[code] || []); });
+    var items = codeItems(EXPENSE_CODES, function (code) { return sumArr(matrix[code] || []); }, year);
     var top = topShare(items);
     setStats("chartExpenseCat", top ? [
       { l: "Kategori Terbesar", v: top.name + " · " + top.pct + "%" },
@@ -2079,7 +2108,7 @@
       series: [{ name: "Pendapatan", colorVar: "--ser-1", values: monthly }],
       ariaLabel: "Pendapatan per bulan " + year, empty: "Belum ada pendapatan."
     });
-    var items = codeItems(SALES_CODES, function (code) { return sumArr(matrix[code] || []); });
+    var items = codeItems(SALES_CODES, function (code) { return sumArr(matrix[code] || []); }, year);
     var top = topShare(items);
     setStats("chartSalesCat", top ? [
       { l: "Sumber Terbesar", v: top.name + " · " + top.pct + "%" },
